@@ -1,0 +1,636 @@
+[
+ {
+  "id": "L01",
+  "category": "lookup",
+  "question": "What is a database index and why does it speed up queries?",
+  "reference_answer": "An index is a separate data structure that lets the database find rows without scanning the whole table.",
+  "gold_sources": [
+   "database_notes.md#Indexes"
+  ],
+  "gold_evidence": [
+   "lets the database find rows without scanning the whole table"
+  ]
+ },
+ {
+  "id": "L02",
+  "category": "lookup",
+  "question": "Which index type do most relational databases use by default?",
+  "reference_answer": "A B-tree index.",
+  "gold_sources": [
+   "database_notes.md#Indexes"
+  ],
+  "gold_evidence": [
+   "Most relational databases use a B-tree index by default"
+  ]
+ },
+ {
+  "id": "L03",
+  "category": "lookup",
+  "question": "What is the cost of adding an index to a table?",
+  "reference_answer": "Every insert or update must also update the index, which makes writes slightly slower and uses extra disk space.",
+  "gold_sources": [
+   "database_notes.md#Indexes"
+  ],
+  "gold_evidence": [
+   "makes writes slightly slower and uses extra disk space"
+  ]
+ },
+ {
+  "id": "L04",
+  "category": "lookup",
+  "question": "Which columns are good candidates for an index?",
+  "reference_answer": "Columns that appear often in WHERE, JOIN and ORDER BY clauses; avoid columns that change constantly or have very few distinct values.",
+  "gold_sources": [
+   "database_notes.md#Indexes"
+  ],
+  "gold_evidence": [
+   "index columns that appear often in WHERE, JOIN and ORDER BY clauses"
+  ]
+ },
+ {
+  "id": "L05",
+  "category": "lookup",
+  "question": "What is a database transaction?",
+  "reference_answer": "A group of operations treated as one unit of work that either fully succeeds or fully fails.",
+  "gold_sources": [
+   "database_notes.md#Transactions"
+  ],
+  "gold_evidence": [
+   "groups several operations into one unit of work that either fully succeeds or fully fails"
+  ]
+ },
+ {
+  "id": "L06",
+  "category": "lookup",
+  "question": "What does Durability mean in the ACID properties?",
+  "reference_answer": "Once a transaction is committed, it survives a crash or power loss.",
+  "gold_sources": [
+   "database_notes.md#Transactions"
+  ],
+  "gold_evidence": [
+   "it survives a crash or power loss"
+  ]
+ },
+ {
+  "id": "L07",
+  "category": "lookup",
+  "question": "How do databases implement isolation between transactions?",
+  "reference_answer": "With locks or with multi-version concurrency control (MVCC), where each transaction reads a consistent snapshot of the data.",
+  "gold_sources": [
+   "database_notes.md#Transactions"
+  ],
+  "gold_evidence": [
+   "multi-version concurrency control (MVCC)"
+  ]
+ },
+ {
+  "id": "L08",
+  "category": "lookup",
+  "question": "What is the downside of over-normalizing a database?",
+  "reference_answer": "Queries need more joins.",
+  "gold_sources": [
+   "database_notes.md#Normalization"
+  ],
+  "gold_evidence": [
+   "Over-normalizing has a cost, because queries need more joins"
+  ]
+ },
+ {
+  "id": "L09",
+  "category": "lookup",
+  "question": "Why do some analytics systems deliberately denormalize data?",
+  "reference_answer": "To make reads faster, accepting some duplication in exchange for speed.",
+  "gold_sources": [
+   "database_notes.md#Normalization"
+  ],
+  "gold_evidence": [
+   "deliberately denormalize data to make reads faster"
+  ]
+ },
+ {
+  "id": "L10",
+  "category": "lookup",
+  "question": "What do the first three normal forms require?",
+  "reference_answer": "First normal form: each column holds a single value. Second: removes partial dependencies on a composite key. Third: removes columns that depend on other non-key columns.",
+  "gold_sources": [
+   "database_notes.md#Normalization"
+  ],
+  "gold_evidence": [
+   "First normal form requires that each column holds a single value",
+   "Third normal form removes columns that depend on other non-key columns"
+  ]
+ },
+ {
+  "id": "L11",
+  "category": "lookup",
+  "question": "What does DNS do?",
+  "reference_answer": "It is the global directory that translates a name into an IP address.",
+  "gold_sources": [
+   "how_the_web_works.html#DNS: finding the server"
+  ],
+  "gold_evidence": [
+   "translates a name into an IP address"
+  ]
+ },
+ {
+  "id": "L12",
+  "category": "lookup",
+  "question": "In what order does a browser look up a domain name?",
+  "reference_answer": "First its own cache, then a DNS resolver, which may query several other servers.",
+  "gold_sources": [
+   "how_the_web_works.html#DNS: finding the server"
+  ],
+  "gold_evidence": [
+   "first checks its own cache, then asks a DNS resolver"
+  ]
+ },
+ {
+  "id": "L13",
+  "category": "lookup",
+  "question": "Which HTTP request methods does the page mention?",
+  "reference_answer": "GET to fetch a page and POST to submit a form.",
+  "gold_sources": [
+   "how_the_web_works.html#HTTP: asking for the page"
+  ],
+  "gold_evidence": [
+   "usually GET to fetch a page or POST to submit a form"
+  ]
+ },
+ {
+  "id": "L14",
+  "category": "lookup",
+  "question": "What does a 301 status code mean?",
+  "reference_answer": "The page has moved permanently to a new address.",
+  "gold_sources": [
+   "how_the_web_works.html#HTTP: asking for the page"
+  ],
+  "gold_evidence": [
+   "301 means the page has moved permanently to a new address"
+  ]
+ },
+ {
+  "id": "L15",
+  "category": "lookup",
+  "question": "What does a 500 status code mean?",
+  "reference_answer": "Something went wrong on the server itself.",
+  "gold_sources": [
+   "how_the_web_works.html#HTTP: asking for the page"
+  ],
+  "gold_evidence": [
+   "500 means something went wrong on the server itself"
+  ]
+ },
+ {
+  "id": "L16",
+  "category": "lookup",
+  "question": "How does HTTPS protect traffic compared with plain HTTP?",
+  "reference_answer": "HTTPS wraps HTTP inside TLS encryption so traffic is encrypted, whereas plain HTTP sends readable text anyone on the network could read or change.",
+  "gold_sources": [
+   "how_the_web_works.html#HTTPS and encryption"
+  ],
+  "gold_evidence": [
+   "HTTPS wraps HTTP inside TLS encryption"
+  ]
+ },
+ {
+  "id": "L17",
+  "category": "lookup",
+  "question": "What does the padlock icon in the address bar indicate?",
+  "reference_answer": "That the HTTPS handshake succeeded and the traffic is encrypted.",
+  "gold_sources": [
+   "how_the_web_works.html#HTTPS and encryption"
+  ],
+  "gold_evidence": [
+   "padlock icon in the address bar indicates that this succeeded"
+  ]
+ },
+ {
+  "id": "L18",
+  "category": "lookup",
+  "question": "What is the DOM and how does the browser build it?",
+  "reference_answer": "A tree that the browser builds from the HTML it receives.",
+  "gold_sources": [
+   "how_the_web_works.html#Rendering the page"
+  ],
+  "gold_evidence": [
+   "builds a tree called the DOM"
+  ]
+ },
+ {
+  "id": "L19",
+  "category": "lookup",
+  "question": "How can a page update without reloading?",
+  "reference_answer": "JavaScript can change the DOM after the page has loaded.",
+  "gold_sources": [
+   "how_the_web_works.html#Rendering the page"
+  ],
+  "gold_evidence": [
+   "JavaScript can change the DOM afterwards"
+  ]
+ },
+ {
+  "id": "L20",
+  "category": "lookup",
+  "question": "What is the difference between a list and a tuple in Python?",
+  "reference_answer": "A list is ordered and changeable; a tuple is ordered but cannot be changed after creation.",
+  "gold_sources": [
+   "python_basics.txt#Variables and types"
+  ],
+  "gold_evidence": [
+   "a tuple is ordered but cannot be changed after creation"
+  ]
+ },
+ {
+  "id": "L21",
+  "category": "lookup",
+  "question": "When is a dictionary the right choice in Python?",
+  "reference_answer": "When you need fast lookup by name (key and value pairs).",
+  "gold_sources": [
+   "python_basics.txt#Variables and types"
+  ],
+  "gold_evidence": [
+   "right choice when you need fast lookup by name"
+  ]
+ },
+ {
+  "id": "L22",
+  "category": "lookup",
+  "question": "What common mistake causes an IndentationError?",
+  "reference_answer": "Mixing tabs and spaces.",
+  "gold_sources": [
+   "python_basics.txt#Control flow"
+  ],
+  "gold_evidence": [
+   "mixing tabs and spaces, which causes an IndentationError"
+  ]
+ },
+ {
+  "id": "L23",
+  "category": "lookup",
+  "question": "What does a Python function return if it has no explicit return statement?",
+  "reference_answer": "None.",
+  "gold_sources": [
+   "python_basics.txt#Functions"
+  ],
+  "gold_evidence": [
+   "A function without an explicit return statement returns None"
+  ]
+ },
+ {
+  "id": "L24",
+  "category": "lookup",
+  "question": "Why should files be opened with a with statement?",
+  "reference_answer": "Because it closes the file automatically even if an error occurs.",
+  "gold_sources": [
+   "python_basics.txt#Working with files"
+  ],
+  "gold_evidence": [
+   "closes the file automatically even if an error occurs"
+  ]
+ },
+ {
+  "id": "L25",
+  "category": "lookup",
+  "question": "Which file mode adds text to the end of a file?",
+  "reference_answer": "Append mode.",
+  "gold_sources": [
+   "python_basics.txt#Working with files"
+  ],
+  "gold_evidence": [
+   "in append mode to add to the end"
+  ]
+ },
+ {
+  "id": "L26",
+  "category": "lookup",
+  "question": "How can you stop one project's packages from clashing with another's?",
+  "reference_answer": "Keep each project's packages inside a virtual environment.",
+  "gold_sources": [
+   "python_basics.txt#Modules and packages"
+  ],
+  "gold_evidence": [
+   "keep each project's packages inside a virtual environment"
+  ]
+ },
+ {
+  "id": "L27",
+  "category": "lookup",
+  "question": "Which exceptions should you catch instead of a bare except?",
+  "reference_answer": "Specific ones, such as ValueError or FileNotFoundError, so real bugs are not hidden.",
+  "gold_sources": [
+   "python_basics.txt#Handling errors"
+  ],
+  "gold_evidence": [
+   "Catch specific exceptions such as ValueError or FileNotFoundError"
+  ]
+ },
+ {
+  "id": "L28",
+  "category": "lookup",
+  "question": "Which free resource teaches system design in a beginner-friendly way?",
+  "reference_answer": "Gaurav Sen's System Design Basics series on YouTube.",
+  "gold_sources": [
+   "placement_resources.pdf#System Design"
+  ],
+  "gold_evidence": [
+   "best free beginner-friendly system design series"
+  ]
+ },
+ {
+  "id": "L29",
+  "category": "lookup",
+  "question": "What does the System Design Primer on GitHub offer?",
+  "reference_answer": "A structured read-through once the concepts are familiar.",
+  "gold_sources": [
+   "placement_resources.pdf#System Design"
+  ],
+  "gold_evidence": [
+   "structured read-through once concepts are familiar"
+  ]
+ },
+ {
+  "id": "L30",
+  "category": "lookup",
+  "question": "Which resource is recommended for practising SQL in the browser?",
+  "reference_answer": "SQLBolt, which is free and interactive (Mode SQL Tutorial is also listed).",
+  "gold_sources": [
+   "placement_resources.pdf#DBMS & SQL"
+  ],
+  "gold_evidence": [
+   "in-browser SQL practice"
+  ]
+ },
+ {
+  "id": "L31",
+  "category": "lookup",
+  "question": "Which course is described as the top free pick for building agents?",
+  "reference_answer": "The LangGraph Course from LangChain Academy.",
+  "gold_sources": [
+   "placement_resources.pdf#3. AI Project Build (Phase 2)"
+  ],
+  "gold_evidence": [
+   "top free pick for building agents"
+  ]
+ },
+ {
+  "id": "L32",
+  "category": "lookup",
+  "question": "What topics does the Operating Systems playlist cover?",
+  "reference_answer": "Processes and threads, scheduling, memory management and deadlocks.",
+  "gold_sources": [
+   "placement_resources.pdf#Operating Systems"
+  ],
+  "gold_evidence": [
+   "processes/threads, scheduling, memory management, deadlocks"
+  ]
+ },
+ {
+  "id": "L33",
+  "category": "lookup",
+  "question": "What does the Agentic AI playlist teach?",
+  "reference_answer": "Building AI agents: tools, reasoning and orchestration.",
+  "gold_sources": [
+   "placement_resources.pdf#3. AI Project Build (Phase 2)"
+  ],
+  "gold_evidence": [
+   "building AI agents, tools, reasoning, orchestration"
+  ]
+ },
+ {
+  "id": "L34",
+  "category": "lookup",
+  "question": "Which topics does the guide say to skip for now?",
+  "reference_answer": "LLM evaluation/LLMOps, LLM gateways, observability tooling, the Forward-Deployed-Engineer roadmap and the GCP/AWS/Azure zero-to-hero courses.",
+  "gold_sources": [
+   "placement_resources.pdf#3. AI Project Build (Phase 2)"
+  ],
+  "gold_evidence": [
+   "LLM evaluation/LLMOps, LLM gateways, observability tooling"
+  ]
+ },
+ {
+  "id": "M01",
+  "category": "multi_hop",
+  "question": "What does a 404 status code mean, and which free playlist teaches HTTP from scratch?",
+  "reference_answer": "404 means the server could not find the requested page. Neso Academy's Computer Networks playlist teaches HTTP (with DNS, OSI/TCP-IP, routing and TCP vs UDP) from scratch.",
+  "gold_sources": [
+   "how_the_web_works.html#HTTP: asking for the page",
+   "placement_resources.pdf#Computer Networks"
+  ],
+  "gold_evidence": [
+   "404 means the server could not find the requested page",
+   "DNS, HTTP from scratch"
+  ]
+ },
+ {
+  "id": "M02",
+  "category": "multi_hop",
+  "question": "What does Atomicity mean in ACID, and which free playlist covers transactions and ACID?",
+  "reference_answer": "Atomicity means all or nothing. Neso Academy's DBMS playlist covers normalization, transactions, indexing and ACID.",
+  "gold_sources": [
+   "database_notes.md#Transactions",
+   "placement_resources.pdf#DBMS & SQL"
+  ],
+  "gold_evidence": [
+   "Atomicity means all or nothing",
+   "normalization, transactions, indexing, ACID"
+  ]
+ },
+ {
+  "id": "M03",
+  "category": "multi_hop",
+  "question": "How does a B-tree index speed up queries, and where can I practise SQL for free in the browser?",
+  "reference_answer": "A B-tree keeps keys in sorted order, so lookups, range queries and sorting are fast. SQLBolt (or Mode SQL Tutorial) offers free in-browser SQL practice.",
+  "gold_sources": [
+   "database_notes.md#Indexes",
+   "placement_resources.pdf#DBMS & SQL"
+  ],
+  "gold_evidence": [
+   "A B-tree keeps keys in sorted order",
+   "in-browser SQL practice"
+  ]
+ },
+ {
+  "id": "M04",
+  "category": "multi_hop",
+  "question": "How should I read a file safely in Python, and which playlist teaches Python programming fundamentals?",
+  "reference_answer": "Use a with statement, which closes the file automatically even if an error occurs. The Python Playlist by Divyam Dawar teaches programming fundamentals.",
+  "gold_sources": [
+   "python_basics.txt#Working with files",
+   "placement_resources.pdf#3. AI Project Build (Phase 2)"
+  ],
+  "gold_evidence": [
+   "closes the file automatically even if an error occurs",
+   "Python Playlist (Divyam Dawar)"
+  ]
+ },
+ {
+  "id": "M05",
+  "category": "multi_hop",
+  "question": "What does DNS do, and which free resource teaches networking from scratch?",
+  "reference_answer": "DNS translates a name into an IP address. Neso Academy's Computer Networks playlist builds OSI/TCP-IP, routing, TCP vs UDP, DNS and HTTP from scratch.",
+  "gold_sources": [
+   "how_the_web_works.html#DNS: finding the server",
+   "placement_resources.pdf#Computer Networks"
+  ],
+  "gold_evidence": [
+   "translates a name into an IP address",
+   "builds OSI/TCP-IP"
+  ]
+ },
+ {
+  "id": "M06",
+  "category": "multi_hop",
+  "question": "What does HTTPS wrap HTTP inside, and which playlist explains TCP vs UDP?",
+  "reference_answer": "HTTPS wraps HTTP inside TLS encryption. Neso Academy's Computer Networks playlist explains TCP vs UDP.",
+  "gold_sources": [
+   "how_the_web_works.html#HTTPS and encryption",
+   "placement_resources.pdf#Computer Networks"
+  ],
+  "gold_evidence": [
+   "HTTPS wraps HTTP inside TLS encryption",
+   "TCP vs UDP"
+  ]
+ },
+ {
+  "id": "M07",
+  "category": "multi_hop",
+  "question": "What is normalization in databases, and which free playlist covers it?",
+  "reference_answer": "Normalization organizes tables to reduce duplicated data. Neso Academy's DBMS playlist covers normalization.",
+  "gold_sources": [
+   "database_notes.md#Normalization",
+   "placement_resources.pdf#DBMS & SQL"
+  ],
+  "gold_evidence": [
+   "Normalization is the process of organizing tables to reduce duplicated data",
+   "normalization, transactions, indexing, ACID"
+  ]
+ },
+ {
+  "id": "M08",
+  "category": "multi_hop",
+  "question": "What does MVCC do for isolation, and which free resource covers database transactions?",
+  "reference_answer": "With MVCC each transaction reads a consistent snapshot of the data. Neso Academy's DBMS playlist covers transactions.",
+  "gold_sources": [
+   "database_notes.md#Transactions",
+   "placement_resources.pdf#DBMS & SQL"
+  ],
+  "gold_evidence": [
+   "multi-version concurrency control (MVCC)",
+   "normalization, transactions, indexing, ACID"
+  ]
+ },
+ {
+  "id": "U01",
+  "category": "unanswerable",
+  "question": "How do I set up PostgreSQL streaming replication?",
+  "why": "Databases appear in the corpus, but replication does not."
+ },
+ {
+  "id": "U02",
+  "category": "unanswerable",
+  "question": "What is the TCP three-way handshake?",
+  "why": "Near-miss: the corpus covers the TLS handshake and lists TCP as a topic, but never explains the TCP handshake."
+ },
+ {
+  "id": "U03",
+  "category": "unanswerable",
+  "question": "What is the capital of France?",
+  "why": "Unrelated to the corpus."
+ },
+ {
+  "id": "U04",
+  "category": "unanswerable",
+  "question": "How do I deploy a Docker container to Kubernetes?",
+  "why": "Unrelated to the corpus."
+ },
+ {
+  "id": "U05",
+  "category": "unanswerable",
+  "question": "Who won the 2022 football world cup?",
+  "why": "Unrelated to the corpus."
+ },
+ {
+  "id": "U06",
+  "category": "unanswerable",
+  "question": "What is the refund policy?",
+  "why": "The corpus has no policies."
+ },
+ {
+  "id": "U07",
+  "category": "unanswerable",
+  "question": "What is the default port for HTTPS?",
+  "why": "Near-miss: HTTPS is explained, but no port number is mentioned."
+ },
+ {
+  "id": "U08",
+  "category": "unanswerable",
+  "question": "What is the exact syntax of a SQL JOIN?",
+  "why": "Near-miss: JOIN appears only in the index advice and the normalization cost."
+ },
+ {
+  "id": "U09",
+  "category": "unanswerable",
+  "question": "What is the Python global interpreter lock?",
+  "why": "Python appears in the corpus, but not the GIL."
+ },
+ {
+  "id": "U10",
+  "category": "unanswerable",
+  "question": "What salary does a fresher get at Google?",
+  "why": "Near-miss: the placement guide lists resources, not salaries."
+ },
+ {
+  "id": "A01",
+  "category": "ambiguous",
+  "question": "How do I handle errors?",
+  "readings": [
+   "Python exceptions: try and except blocks, catching specific exceptions",
+   "HTTP errors: status codes such as 404 and 500"
+  ]
+ },
+ {
+  "id": "A02",
+  "category": "ambiguous",
+  "question": "What is a cache?",
+  "readings": [
+   "the browser's DNS cache checked first when looking up a name",
+   "caching as a system design concept (listed with CDNs)"
+  ]
+ },
+ {
+  "id": "A03",
+  "category": "ambiguous",
+  "question": "Which playlist should I watch?",
+  "readings": [
+   "Computer Networks, Operating Systems or DBMS playlists for CS fundamentals",
+   "Python, Generative AI or Agentic AI playlists for the AI project"
+  ]
+ },
+ {
+  "id": "A04",
+  "category": "ambiguous",
+  "question": "How do I make it faster?",
+  "readings": [
+   "the question has no referent: nothing says what 'it' is"
+  ]
+ },
+ {
+  "id": "A05",
+  "category": "ambiguous",
+  "question": "What is indexing?",
+  "readings": [
+   "database indexing: a B-tree lets the database find rows without scanning the table",
+   "indexing as the first stage of a RAG pipeline (RAG Explained: indexing, retrieval, augmentation, generation)"
+  ]
+ },
+ {
+  "id": "A06",
+  "category": "ambiguous",
+  "question": "What is Phase 3?",
+  "readings": [
+   "the guide lists DSA and CS Fundamentals under 'Phase 1 & 3' but never defines Phase 3 on its own",
+   "Phase 3 is not a separate section of the guide"
+  ]
+ }
+]
