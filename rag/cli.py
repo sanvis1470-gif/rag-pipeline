@@ -32,6 +32,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--data-dir", default="data")
     ap.add_argument("--provider", choices=["local", "openai"], default="local")
     ap.add_argument("--model", default=None, help="embedding model name (default depends on provider)")
+    ap.add_argument("--reranker-model", default=None,
+                    help="cross-encoder used for reranking, e.g. BAAI/bge-reranker-base (default: ms-marco MiniLM)")
     ap.add_argument("--llm-provider", choices=["ollama", "openai", "custom"], default=None,
                     help="LLM that writes and checks answers (default: ollama, local and free)")
     ap.add_argument("--llm-model", default=None, help="e.g. llama3.2:3b (default depends on provider)")
@@ -83,6 +85,38 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--questions", default="eval_answers.json")
     p.add_argument("--verbose", action="store_true", help="list every claim that was not verified, with the judge's reason")
 
+    for name, helptext in (("eval-suite", "run the golden dataset: correctness, faithfulness, retrieval relevance, citation accuracy"),
+                           ("eval-chunking", "run the same suite across chunking strategies and write a comparison report")):
+        p = sub.add_parser(name, help=helptext)
+        p.add_argument("--golden", default="eval_golden.json")
+        p.add_argument("--retrieval-only", action="store_true", help="skip the LLM: retrieval relevance and gate only (fast)")
+        p.add_argument("--limit", type=int, default=None, help="only the first N cases")
+        p.add_argument("--category", action="append", choices=["lookup", "multi_hop", "unanswerable", "ambiguous"],
+                       help="only these categories (repeatable)")
+        p.add_argument("--no-cache", action="store_true", help="do not reuse cached LLM replies")
+        p.add_argument("--report-dir", default="reports")
+        if name == "eval-suite":
+            p.add_argument("--label", default="suite")
+            p.add_argument("--baseline", default=None, help="JSON report to compare against")
+            p.add_argument("--max-drop", type=float, default=0.05, help="a key metric falling more than this is a regression")
+            p.add_argument("--save-baseline", action="store_true", help="also write the result to <report-dir>/baseline.json")
+            p.add_argument("--fail-on-regression", action="store_true", help="exit with status 1 if a key metric regressed")
+        else:
+            p.add_argument("--strategies", nargs="+", choices=STRATEGIES, default=list(STRATEGIES))
+
+    p = sub.add_parser("eval-show", help="show everything recorded for one golden case in a saved report (to audit the judge)")
+    p.add_argument("--id", required=True, nargs="+", help="one or more case ids, e.g. L08 L25")
+    p.add_argument("--report", default=None, help="a saved report JSON (default: the newest)")
+    p.add_argument("--report-dir", default="reports")
+    p.add_argument("--golden", default="eval_golden.json")
+
+    p = sub.add_parser("gate-sweep", help="how would other min_retrieval_confidence thresholds behave? (reads a saved report, no models)")
+    p.add_argument("--report", default=None, help="a reports/suite_*.json file (default: the newest one)")
+    p.add_argument("--report-dir", default="reports")
+
+    p = sub.add_parser("validate-golden", help="check that every golden case matches the stored documents")
+    p.add_argument("--golden", default="eval_golden.json")
+
     p = sub.add_parser("compare", help="run eval questions against several chunking strategies")
     p.add_argument("--questions", default="eval_questions.json")
     p.add_argument("--strategies", nargs="+", choices=STRATEGIES, default=list(STRATEGIES))
@@ -97,13 +131,60 @@ def main(argv: list[str] | None = None) -> None:
     if dw is not None or sw is not None:                 # give one and the other defaults to the remainder
         extra["dense_weight"] = dw if dw is not None else 1 - sw
         extra["sparse_weight"] = sw if sw is not None else 1 - dw
-    for attr in ("llm_provider", "llm_model", "llm_base_url"):
+    for attr in ("llm_provider", "llm_model", "llm_base_url", "reranker_model"):
         if getattr(a, attr, None) is not None:
             extra[attr] = getattr(a, attr)
     cfg = Config(data_dir=a.data_dir, **extra, embedding_provider=a.provider, embedding_model=a.model,
                  strategy=getattr(a, "strategy", "recursive"),
                  chunk_size=getattr(a, "chunk_size", 1000),
                  chunk_overlap=getattr(a, "chunk_overlap", 200))
+
+    if a.cmd == "eval-show":
+        import json
+        from .eval_suite import format_case
+        from .golden import load_golden
+        path = Path(a.report) if a.report else None
+        if path is None:                                   # newest report that includes answers (not retrieval-only)
+            for f in sorted(Path(a.report_dir).glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True):
+                if f.name.startswith(("baseline", "chunking")):
+                    continue
+                data = json.loads(f.read_text(encoding="utf-8"))
+                if "rows" in data and not data.get("meta", {}).get("retrieval_only"):
+                    path = f
+                    break
+        if path is None or not path.exists():
+            raise SystemExit("No full report found. Run `python -m rag eval-suite` first.")
+        rows = json.loads(path.read_text(encoding="utf-8"))["rows"]
+        golden = load_golden(a.golden)
+        print(f"Report: {path}\n")
+        for case_id in a.id:
+            row = next((r for r in rows if r["id"] == case_id), None)
+            if row is None:
+                print(f"{case_id} is not in this report. Cases there: {', '.join(r['id'] for r in rows)}\n")
+                continue
+            print(format_case(row, next((c for c in golden if c["id"] == case_id), None)) + "\n" + "=" * 70 + "\n")
+        raise SystemExit(0)
+
+    if a.cmd == "gate-sweep":
+        import json
+        from .eval_suite import format_gate_sweep, gate_sweep
+        path = Path(a.report) if a.report else max(Path(a.report_dir).glob("suite_*.json"), key=lambda f: f.stat().st_mtime, default=None)
+        if path is None or not path.exists():
+            raise SystemExit("No report found. Run `python -m rag eval-suite --retrieval-only` first.")
+        rows = json.loads(path.read_text(encoding="utf-8"))["rows"]
+        print(f"Report: {path}\n\n" + format_gate_sweep(gate_sweep(rows, cfg.min_retrieval_confidence)))
+        raise SystemExit(0)
+
+    if a.cmd == "validate-golden":                      # needs no models: only the stored, parsed documents
+        from .golden import load_golden, validate_golden
+        from .store import DocumentStore
+        docs = list(DocumentStore(cfg.raw_dir, cfg.processed_dir).iter_processed())
+        cases = load_golden(a.golden)
+        problems = validate_golden(cases, docs)
+        print(f"{len(cases)} cases, {len(docs)} documents: " + ("valid" if not problems else f"{len(problems)} problems"))
+        for pr in problems:
+            print(" -", pr)
+        raise SystemExit(1 if problems else 0)
 
     from .pipeline import Pipeline
     if a.cmd == "verify":
@@ -163,6 +244,50 @@ def main(argv: list[str] | None = None) -> None:
         questions = json.loads(Path(a.questions).read_text(encoding="utf-8"))
         try:
             print(format_answer_eval(run_answer_eval(pipe.answerer, questions), a.verbose))
+        except LLMError as e:
+            raise SystemExit(f"\nLLM error: {e}")
+    elif a.cmd in ("eval-suite", "eval-chunking"):
+        import json
+        from .eval_suite import (compare_chunking, compare_to_baseline, enable_cache, format_chunking_report,
+                                 format_suite, run_meta, run_suite, save_report, summarize)
+        from .golden import load_golden
+        from .llm import LLMError
+        cases = load_golden(a.golden)
+        if a.category:
+            cases = [c for c in cases if c["category"] in a.category]
+        if a.limit:
+            cases = cases[:a.limit]
+        try:
+            if not a.retrieval_only and not a.no_cache:
+                cache = enable_cache(pipe)
+            if a.cmd == "eval-suite":
+                rows = run_suite(pipe, cases, a.retrieval_only, progress=print)
+                summary = summarize(rows, a.retrieval_only)
+                print("\n" + format_suite(summary, rows, a.retrieval_only))
+                meta = run_meta(pipe, a.retrieval_only)
+                path = save_report(a.report_dir, a.label, summary, rows, meta, a.retrieval_only)
+                print(f"\nReport saved: {path} (and .md)")
+                if a.save_baseline:
+                    (Path(a.report_dir) / "baseline.json").write_text(json.dumps({"meta": meta, "summary": summary}, indent=1), encoding="utf-8")
+                    print(f"Baseline saved: {Path(a.report_dir) / 'baseline.json'}")
+                if a.baseline:
+                    lines, regressed = compare_to_baseline(summary, json.loads(Path(a.baseline).read_text())["summary"], a.max_drop)
+                    print("\nComparison with baseline:\n" + "\n".join(lines))
+                    print("\nREGRESSIONS: " + ", ".join(regressed) if regressed else "\nNo regressions.")
+                    if regressed and a.fail_on_regression:
+                        raise SystemExit(1)
+            else:
+                results = compare_chunking(pipe, cases, a.strategies, a.retrieval_only, progress=print)
+                meta = run_meta(pipe, a.retrieval_only, strategy="comparison")
+                report = format_chunking_report(results, meta, a.retrieval_only)
+                out = Path(a.report_dir)
+                out.mkdir(parents=True, exist_ok=True)
+                from datetime import datetime
+                stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+                (out / f"chunking_comparison_{stamp}.md").write_text(report, encoding="utf-8")
+                (out / f"chunking_comparison_{stamp}.json").write_text(
+                    json.dumps({"meta": meta, "results": results}, indent=1, ensure_ascii=False), encoding="utf-8")
+                print("\n" + report + f"\n\nSaved: {out / f'chunking_comparison_{stamp}.md'}")
         except LLMError as e:
             raise SystemExit(f"\nLLM error: {e}")
     elif a.cmd == "compare":
