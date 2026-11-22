@@ -39,6 +39,7 @@ class Config:
     llm_temperature: float = 0.0
     llm_max_tokens: int = 700
     answer_score_margin: float | None = 5.0     # context = chunks within this many reranker points of the best
+    multi_part_score_margin: float | None = None  # same, for questions with several parts ("... and ..."): None = no cutoff
     min_retrieval_confidence: float = 0.25      # below this the system declines to answer
     verify_citations: bool = True
     check_completeness: bool = True

@@ -121,7 +121,7 @@ class Retriever:
                 c.rerank_score = float(s)
             results = sorted(candidates, key=lambda c: -c.rerank_score)[:top_n]   # stable: ties keep fusion order
             margin = cfg.rerank_margin if score_margin is None else score_margin
-            if margin is not None:      # relative cutoff: keep only results close to the best score
+            if margin is not None and margin != float("inf"):   # relative cutoff: keep only results close to the best score
                 results = [c for c in results if c.rerank_score >= results[0].rerank_score - margin]
         else:
             results = candidates[:top_n]

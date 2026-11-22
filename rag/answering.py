@@ -8,8 +8,8 @@ import re
 from dataclasses import asdict, dataclass, field
 
 from .config import Config
-from .confidence import (Confidence, citation_coverage, completeness_score, composite_score, label_for,
-                         retrieval_confidence, score_to_prob)
+from .confidence import (Confidence, citation_coverage, completeness_score, composite_score, is_single_part,
+                         label_for, retrieval_confidence, score_to_prob)
 from .indexes import STOPWORDS
 from .llm import LLM, make_llm, parse_json
 from .prompts import GENERATION_SYSTEM, GENERATION_USER, JUDGE_SYSTEM, JUDGE_USER
@@ -189,6 +189,13 @@ def _claim_matches_evidence(claim: str, evidence: str, question: str = "") -> bo
     return True
 
 
+def _verbatim(claim: str, source: str) -> bool:
+    """A claim that is a sentence copied word for word from the block is supported by definition. Small models
+    often answer extractively ('copy the sentence, add [1]'), and a judge must never reject that."""
+    c = _norm(claim).rstrip(".!? ")
+    return len(c.split()) >= 4 and c in _norm(source)
+
+
 def _assess(data: dict | None, raw: str, claim: str, source: str, question: str = "") -> tuple[str, str, str]:
     """(verdict, reason, evidence). The judge's verdict is cross-checked against the text itself:
     'supported' needs a quote that really is in the block, and a quote that really matches the claim overrules
@@ -229,8 +236,11 @@ def verify_claims(llm: LLM, claims: list[Claim], sources: dict[int, Source], que
                 verdicts[n], reasons[n] = "invalid", "this number does not match any context block"
                 continue
             if (c.text, n) not in cache:
-                raw = llm.complete(JUDGE_SYSTEM, JUDGE_USER.format(claim=c.text, source=sources[n].text), json_mode=True)
-                cache[(c.text, n)] = _assess(parse_json(raw), raw, c.text, sources[n].text, question)
+                if _verbatim(c.text, sources[n].text):
+                    cache[(c.text, n)] = ("supported", "the claim is quoted from the block", c.text)
+                else:
+                    raw = llm.complete(JUDGE_SYSTEM, JUDGE_USER.format(claim=c.text, source=sources[n].text), json_mode=True)
+                    cache[(c.text, n)] = _assess(parse_json(raw), raw, c.text, sources[n].text, question)
             verdicts[n], reasons[n], evidence[n] = cache[(c.text, n)]
         vals = set(verdicts.values())
         if not c.citations:
@@ -250,8 +260,11 @@ def verify_claims(llm: LLM, claims: list[Claim], sources: dict[int, Source], que
                 if n in c.citations:
                     continue
                 if (c.text, n) not in cache:
-                    raw = llm.complete(JUDGE_SYSTEM, JUDGE_USER.format(claim=c.text, source=sources[n].text), json_mode=True)
-                    cache[(c.text, n)] = _assess(parse_json(raw), raw, c.text, sources[n].text, question)
+                    if _verbatim(c.text, sources[n].text):
+                        cache[(c.text, n)] = ("supported", "the claim is quoted from the block", c.text)
+                    else:
+                        raw = llm.complete(JUDGE_SYSTEM, JUDGE_USER.format(claim=c.text, source=sources[n].text), json_mode=True)
+                        cache[(c.text, n)] = _assess(parse_json(raw), raw, c.text, sources[n].text, question)
                 verdict = cache[(c.text, n)][0]
                 if verdict == "supported":
                     supported_by.append(n)
@@ -286,6 +299,15 @@ def flag_answer(answer: str, checks: list[ClaimCheck]) -> str:
     return "\n".join(" ".join(mark(s) for s in line) for line in _lines_of_sentences(answer))
 
 
+def context_margin(cfg: Config, question: str) -> float | None:
+    """How far below the best chunk a chunk may score and still go into the prompt. A one-part question usually
+    needs one chunk, so the cutoff is tight. A question with several parts ("what is X, and which resource covers
+    Y?") needs a chunk per part, and the best-scoring chunk only answers one of them, so it gets no cutoff."""
+    if is_single_part(question):
+        return cfg.answer_score_margin
+    return float("inf") if cfg.multi_part_score_margin is None else cfg.multi_part_score_margin   # inf = keep all
+
+
 # --------------------------------------------------------------------------- the answerer
 class Answerer:
     def __init__(self, retriever: Retriever, llm: LLM | None, cfg: Config):
@@ -305,7 +327,7 @@ class Answerer:
         threshold = cfg.min_retrieval_confidence if min_confidence is None else min_confidence
 
         res = self.retriever.retrieve(question, mode="hybrid", rerank=True, top_n=cfg.rerank_top_n,
-                                      score_margin=cfg.answer_score_margin)
+                                      score_margin=context_margin(cfg, question))
         sources = [Source(i, c.id, c.source, c.heading, c.page, score_to_prob(c.rerank_score, res.score_kind), c.text)
                    for i, c in enumerate(res.results, 1)]
         ret_conf = retrieval_confidence([c.rerank_score for c in res.results], res.score_kind)
