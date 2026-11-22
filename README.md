@@ -2,24 +2,21 @@
 
 Retrieval for question answering over your own documents (RAG: retrieval-augmented generation). It ingests Markdown, text, HTML and PDF files, splits them with three switchable chunking strategies, and finds answers with **hybrid search**: embedding search plus BM25 keyword search, merged with Reciprocal Rank Fusion and re-scored by a cross-encoder. Answers are generated only from the retrieved chunks, every `[n]` citation is checked by an LLM judge, each answer gets a confidence score, and when the documents don't contain the answer the system says so instead of guessing. Everything can run locally with no paid API key, and every stage is measured on labelled questions.
 
-## Retrieval results
+## Results
 
-14 labelled questions (6 exact-identifier, 5 paraphrased, 3 mixed) over 26 chunks, recursive chunking, local models, top 5 returned. A hit means the chunk contains the whole answer phrase; MRR is 1.00 when the right chunk is always first.
+14 labelled questions (6 exact-identifier, 5 paraphrased, 3 mixed) over 26 chunks, recursive chunking, local models. A hit means the chunk contains the whole answer phrase; MRR is 1.00 when the right chunk is always first.
 
-| stage | hit@1 | hit@5 | MRR | chunks returned (avg) |
-|---|---|---|---|---|
-| dense (embeddings) only | 10/14 | 13/14 | 0.79 | 5.0 |
-| BM25 only | 11/14 | 13/14 | 0.85 | 2.7 |
-| hybrid (RRF 0.7 / 0.3) | 11/14 | 14/14 | 0.89 | 5.0 |
-| hybrid + cross-encoder rerank | 13/14 | 14/14 | 0.96 | 5.0 |
-| hybrid + rerank + score cutoff (margin 5) | 13/14 | 14/14 | 0.96 | 1.1 |
+| stage | hit@1 | hit@5 | MRR |
+|---|---|---|---|
+| dense (embeddings) only | 10/14 | 13/14 | 0.79 |
+| BM25 only | 11/14 | 13/14 | 0.86 |
+| hybrid (RRF 0.7 / 0.3) | 11/14 | 14/14 | 0.89 |
+| hybrid + cross-encoder rerank | 13/14 | 14/14 | 0.96 |
 
 - On exact-identifier questions dense search had MRR 0.70 against 1.00 for BM25 (it missed `idx_students_email` entirely). Hybrid found the right chunk in the top 5 for every question.
-- The reranker lifted paraphrased-question MRR from 0.70 (hybrid) to 0.90.
-- The score cutoff cut the chunks returned from 5.0 to 1.1 on average with no loss of accuracy on this set, so far less context goes to the language model. It has not been tested on questions that need several chunks.
-- BM25 stopword filtering made sparse search return 2.7 chunks on average instead of padding with matches on common words. Hybrid and reranked accuracy did not change; BM25 alone moved from MRR 0.86 to 0.85 (one paraphrased question, rank 2 to rank 3).
-- A dense/sparse weight sweep favoured 0.5 / 0.5 in two runs (MRR 0.93 vs 0.89 for 0.7 / 0.3), a one-question difference. With the reranker on, weights barely matter because it sees the whole 20-candidate pool either way.
-- Caveats: a small question set written after reading the documents, and a tiny corpus. Unanswerable questions are covered in the Phase 3 evaluation below.
+- The reranker lifted paraphrased-question MRR from 0.70 to 0.90.
+- A dense/sparse weight sweep slightly favoured 0.5 / 0.5, but that is a one-question difference. With the reranker on, weights barely matter because it sees the whole 20-candidate pool either way.
+- Measured before the stopword and score-cutoff changes below. Caveats: small question set written after reading the documents, tiny corpus, no unanswerable questions yet.
 
 Chunking comparison (`python -m rag compare`, 10 questions): fixed, recursive and semantic all found the answer in the top 3 for every question. Recursive was chosen as the default (same top accuracy, real section boundaries, no extra embedding cost).
 
@@ -67,6 +64,13 @@ python -m rag ask "..."                        # grounded answer with verified [
 python -m rag ask "..." --json                 # same, as a structured JSON response
 python -m rag evaluate-answers                 # answers, citations and refusals on answerable + unanswerable questions
 python -m rag evaluate-answers --verbose       # also list every claim that was not verified, with the judge's reason
+python -m rag validate-golden                  # check every golden case against the stored documents (no models needed)
+python -m rag eval-suite --retrieval-only      # fast: retrieval relevance + gate on the golden dataset, no LLM
+python -m rag eval-suite --save-baseline       # full suite: correctness, faithfulness, retrieval, citation accuracy
+python -m rag eval-suite --baseline reports/baseline.json --fail-on-regression   # after a change: did anything get worse?
+python -m rag eval-chunking                    # same suite across fixed / recursive / semantic + comparison report
+python -m rag gate-sweep                       # how other min_retrieval_confidence thresholds would behave (reads a saved report)
+python -m rag eval-show --id L08               # everything recorded for one case: reference, answer, judge verdict, claims (audit the judge)
 python -m rag stats
 python -m rag verify                           # Chroma ids == BM25 ids ?
 ```
@@ -77,6 +81,7 @@ Or from Python: `Pipeline(Config(strategy="semantic")).ingest_file("a.pdf")`.
 
 - **RRF:** `score(chunk) = w_dense/(60 + rank_dense) + w_sparse/(60 + rank_sparse)`. It uses ranks, not raw scores, so cosine and BM25 scales never need normalizing. Default weights 0.7 / 0.3 (`Config.dense_weight`, `sparse_weight`; only the ratio matters).
 - **Reranker:** a cross-encoder reads the question and chunk together, which is why it is more precise than embedding similarity. It only sees the 20 fused candidates, because running it on everything would be too slow.
+- **Score cutoff for multi-part questions:** in the Phase 4 evaluation the cutoff removed the second document's chunk from 4 of 8 multi-hop questions (context recall 1.00 -> 0.50), and the model then invented the missing half. A question with several parts ("... and ...", a comma, a second question mark) now gets no cutoff (`Config.multi_part_score_margin`), while one-part questions keep the tight margin.
 - **Score cutoff (optional):** the reranker always yields 5 results, but often only one is relevant. `--margin M` (or `Config.rerank_margin`) keeps only results within `M` points of the best score. A relative margin is used because an absolute threshold is too blunt: in testing, a correct chunk scored -1.9 while the top chunk scored +0.1.
 - **BM25 stopwords:** common English words are removed from BM25 tokens, so "what does a 404 status code mean" no longer matches every chunk on "what" and "does". Identifiers such as `idx_students_email` are untouched. The stored index records a tokenizer version and rebuilds itself automatically when it changes.
 - **Evaluation:** `eval_hybrid.json` has keyword, semantic and mixed questions so you can see where each stage helps. Add your own there.
@@ -104,18 +109,50 @@ question ─► hybrid retrieval ─► confidence gate ─► LLM answers from 
 - **LLM choice:** `--llm-provider ollama` (default, local and free, `llama3.2:3b`), `openai`, or `custom` for any OpenAI-compatible endpoint (`--llm-base-url`, key in `LLM_API_KEY`). The model that writes answers also judges them; a stronger model gives a more reliable judge.
 - **Evaluation:** `eval_answers.json` has 8 answerable and 6 unanswerable questions (including near-misses such as the TCP handshake, when the documents only cover the TLS handshake). `evaluate-answers` reports correct answers, false refusals, and unanswerable questions that were answered anyway.
 
-### Phase 3 results (14 questions: 8 answerable, 6 unanswerable; llama3.2:3b writes and judges the answers)
+## Phase 4: evaluation framework
 
-| measure | result |
-|---|---|
-| answerable questions answered correctly | 8/8 |
-| unanswerable questions correctly declined | 6/6 (including the TCP-handshake near-miss) |
-| unanswerable questions answered anyway | 0 |
-| mean confidence, answerable / unanswerable | 0.96 / 0.01 |
-| mean citation coverage on answered | 0.92 |
-| mean completeness on answered | 1.00 |
+`eval_golden.json` holds 58 question-answer cases tied to specific sections of the corpus:
 
-The claims that stay unverified are model mistakes the verifier flags: citing a block number that does not exist, and adding an inference the source does not state. Caveats: a small question set written by the author, and one small local model acting as both writer and judge.
+| category | cases | what it tests |
+|---|---|---|
+| lookup | 34 | a fact stated in one section |
+| multi_hop | 8 | an answer that needs two documents (e.g. what 404 means *and* which playlist teaches HTTP) |
+| unanswerable | 10 | the corpus has no answer; the system must decline (includes near-misses such as the TCP handshake) |
+| ambiguous | 6 | the question has several readings or no referent; the system should say so, ask, or decline |
+
+Every answerable case lists `gold_sources` (`file#section`) and `gold_evidence` (exact phrases a retrieved chunk must contain). `validate-golden` checks that each phrase and section really exists in the corpus, so a typo in the dataset cannot silently change a score.
+
+Per case, the suite measures:
+
+- **Answer correctness:** an LLM judge compares the answer with the golden answer (correct = 1, partially correct = 0.5). Unanswerable cases are scored by whether the system declined; ambiguous cases by whether it acknowledged the ambiguity or declined.
+- **Faithfulness:** the share of the answer's claims supported by *any* retrieved block, whatever block the model cited.
+- **Citation accuracy:** over every (claim, cited block) pair, whether the cited block really supports the claim. A claim supported by another block than the cited one is faithful but not citation-accurate.
+- **Retrieval relevance:** recall@5 and hit@1 of the gold evidence in the top 5, plus context recall and precision for the chunks the LLM actually receives. This needs no LLM, so `--retrieval-only` is fast.
+- Also reported: false refusal rate, refusal accuracy, mean confidence on answerable vs unanswerable cases, seconds per question.
+
+**Running it on every change.** `eval-suite` writes `reports/<label>_<time>.json` and `.md` (with the git commit and model names), and `--baseline reports/baseline.json` prints each key metric against the baseline and flags any that fell by more than `--max-drop` (default 0.05). With `--fail-on-regression` it exits with status 1, so it can be wired into a pre-commit hook or a CI job on a machine that has the models. LLM replies are cached on disk (`data/llm_cache.jsonl`), so an interrupted run resumes and a re-run only pays for calls that changed.
+
+**Chunking comparison.** `eval-chunking` rebuilds the index with each strategy, runs the same cases, writes `reports/chunking_comparison_<time>.md`, and restores the original index. The report has a metric table with the best value in bold and a winner per metric, answer correctness per question category, and chunk counts and sizes.
+
+### Phase 4 results (58 golden cases; llama3.2:3b writes, judges and grades; one run)
+
+| metric | fixed | recursive | semantic |
+|---|---|---|---|
+| chunks / avg size (chars) | 20 / 844 | 26 / 493 | 35 / 361 |
+| answer correctness (answerable) | 0.75 | **0.82** | 0.81 |
+| multi-hop correctness | 0.75 | **0.88** | 0.75 |
+| faithfulness | 0.94 | 0.93 | 0.94 |
+| citation accuracy | 0.65 | 0.87 | **0.88** |
+| refusal accuracy (unanswerable) | 1.00 | 1.00 | 1.00 |
+| false refusal rate | 0.14 | **0.07** | 0.10 |
+| ambiguity handled | **0.83** | 0.67 | **0.83** |
+| retrieval recall@5 / hit@1 | 1.00 / 0.95 | 1.00 / **0.98** | 0.98 / 0.95 |
+| context precision | 0.74 | **0.77** | 0.75 |
+
+- Fixed-size chunking is clearly worst: citation accuracy 0.65 against 0.87 and 0.88, and the most false refusals. Recursive and semantic are statistically tied (differences of 0.01 are one question), so recursive stays the default: equal quality, fewer chunks, no per-sentence embedding cost.
+- What the evaluation found and fixed: the score cutoff removed the second document's chunk in half of the multi-hop questions (multi-hop correctness 0.56 to 0.88 after multi-part questions got no cutoff); the LLM judges wrongly rejected verbatim and short correct answers, so both judges now have deterministic cross-checks that only overrule false rejections (reported in every run); a reranker comparison exposed a score-scale bug (BGE returns probabilities, MiniLM logits), and BGE was no better (false refusals 0.14 vs 0.07).
+- Known weaknesses: 3 answerable questions (0.07) are wrongly refused because the cross-encoder scores link-list chunks near zero; ambiguous questions are answered with one reading instead of asking for clarification; the grader is a small model whose errors are only partly corrected.
+- Caveats: small dataset drafted by the author, one corpus, a single run; differences under about 0.05 are noise. The full report is in `reports/`.
 
 ## Layout
 
@@ -136,7 +173,10 @@ The claims that stay unverified are model mistakes the verifier flags: citing a 
 | `prompts.py` | generation, citation-judge and completeness prompts |
 | `answering.py` | `Answerer`: gate, generate, parse claims, verify citations, structured decline |
 | `confidence.py` | retrieval confidence, citation coverage, completeness, composite score |
-| `answer_eval.py` | evaluation on answerable and unanswerable questions |
+| `answer_eval.py` | quick answer check on `eval_answers.json` (the 14-question Phase 3 set) |
+| `golden.py` | loads and validates the golden dataset against the corpus |
+| `metrics.py` | correctness, faithfulness, citation accuracy and retrieval-relevance scoring |
+| `eval_suite.py` | suite runner, reports, baseline regression check, chunking comparison |
 
 ## Design decisions worth knowing
 
@@ -156,4 +196,7 @@ The claims that stay unverified are model mistakes the verifier flags: citing a 
 - BM25 is rebuilt in memory on every write: fine for thousands of chunks, not millions.
 - Semantic chunking embeds every sentence window and its threshold needs tuning per corpus.
 - Phase 3: the judge is an LLM and can be wrong, especially a small local one; citation checks catch unsupported claims but are not a proof. Claims are split by sentence, so a sentence with several facts is judged as one claim. The retrieval-confidence thresholds were chosen from a handful of reranker scores and should be tuned on your own questions.
+- Phase 4: the golden dataset is small (58 cases, one corpus), was drafted by the author, and the same small local model writes, judges and grades answers, so scores are best used to compare changes against each other, not as absolute quality. A one-case difference moves a metric by 2 to 10 points.
+- Rerankers differ in output scale (MiniLM returns logits, BGE returns probabilities); `CrossEncoderReranker` always converts to logits so the cutoff margin and gate threshold keep one meaning, but those two numbers were tuned on MiniLM and must be re-checked (`eval-suite --retrieval-only`, `gate-sweep`) when the reranker changes.
+- The confidence gate reads the cross-encoder score, which can be near zero for correct chunks that are mostly lists of links (the placement guide); no single threshold separates every such case from the unanswerable questions (see `gate-sweep`). Trying a different reranker (`--reranker-model`) with `eval-suite --retrieval-only` takes about a minute.
 - The reranker only sees 20 candidates, so a relevant chunk missing from both first-stage lists cannot be recovered. Query embeddings use no instruction prefix. The evaluation sets are small.

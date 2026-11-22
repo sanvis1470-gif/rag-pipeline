@@ -422,7 +422,8 @@ def test_partial_answer_reports_missing_part(retr, pipe):
 def test_unusable_judge_output_is_marked_unchecked_not_unsupported(retr, pipe):
     from rag.answering import Answerer
     from rag.llm import FakeLLM
-    llm = FakeLLM(lambda s, u, j: "Cats purr when happy [1]." if "ONLY" in s else "I think so, probably!")
+    # a reworded claim (a verbatim copy would now be accepted without asking the judge)
+    llm = FakeLLM(lambda s, u, j: "Cats purr when they are happy [1]." if "ONLY" in s else "I think so, probably!")
     ans = Answerer(retr, llm, pipe.cfg).ask("do cats purr when happy")
     assert ans.claims[0].status == "unchecked" and ans.confidence.completeness is None
 
@@ -611,3 +612,338 @@ def test_other_block_that_only_partly_supports_gives_partial_not_unsupported():
         return json.dumps({"verdict": verdict, "reason": "scripted"})
     chk = verify_claims(FakeLLM(handler), [Claim("Alpha is large and fast", [2], "x")], _two_blocks())[0]
     assert chk.status == "partial" and chk.supported_by == [1]
+
+
+# ------------------------------------------------------------------ phase 4: evaluation framework
+def eval_llm(gen="Cats purr when happy [1].", correctness="correct", ambiguity="handled"):
+    from rag.llm import FakeLLM
+
+    def handler(system, user, json_mode):
+        if "fact-checker" in system:
+            return json.dumps({"verdict": "supported", "reason": "ok"})
+        if "distinct parts" in system:
+            return json.dumps({"parts": [{"part": "the question", "addressed": True}]})
+        if "You grade an ANSWER" in system:
+            return json.dumps({"verdict": correctness, "reason": "scripted"})
+        if "ambiguous or under-specified" in system:
+            return json.dumps({"verdict": ambiguity, "reason": "scripted"})
+        return gen
+    return FakeLLM(handler)
+
+
+GOLD = [
+    {"id": "L1", "category": "lookup", "question": "do cats purr when happy", "reference_answer": "Yes, when happy.",
+     "gold_sources": ["a.md#Cats"], "gold_evidence": ["Cats purr when happy"]},
+    {"id": "M1", "category": "multi_hop", "question": "do cats purr when happy and what do transactions keep",
+     "reference_answer": "Cats purr when happy; transactions keep data consistent.",
+     "gold_sources": ["a.md#Cats", "b.md#Transactions"], "gold_evidence": ["Cats purr when happy", "Transactions keep data consistent"]},
+    {"id": "U1", "category": "unanswerable", "question": "zebra quantum spaceship", "why": "unrelated"},
+    {"id": "A1", "category": "ambiguous", "question": "do cats", "readings": ["cats purr", "cats sleep"]},
+]
+
+
+def test_golden_validation_catches_bad_cases():
+    from rag.golden import validate_golden
+    from rag.models import Document, Segment
+    docs = [Document("1", "a.md", "markdown", [Segment("Cats purr when happy.", "Cats")]),
+            Document("2", "b.md", "markdown", [Segment("Transactions keep data consistent.", "Transactions")])]
+    assert not [p for p in validate_golden(GOLD, docs) if "only" not in p]            # (too few cases is a separate rule)
+    bad = [dict(GOLD[0], id="L1"), dict(GOLD[0], id="L1")]                             # duplicate id
+    bad.append(dict(GOLD[0], id="L2", gold_evidence=["a phrase that is nowhere in the corpus"]))
+    bad.append(dict(GOLD[1], id="M2", gold_sources=["a.md#Cats"], gold_evidence=["Cats purr when happy"]))
+    bad.append(dict(GOLD[0], id="L3", gold_sources=["missing.md#X"]))
+    bad.append(dict(GOLD[0], id="L4", gold_sources=["a.md#No such section"]))
+    problems = " | ".join(validate_golden(bad, docs))
+    for fragment in ("duplicate id", "evidence phrase not found", "at least two documents", "not in the corpus",
+                     "no section containing", "no cases in category 'unanswerable'"):
+        assert fragment in problems
+
+
+def test_real_golden_dataset_is_valid_against_the_corpus():
+    from pathlib import Path
+    from rag.golden import CATEGORIES, load_golden, validate_golden
+    from rag.loaders import load_document
+    root = Path(__file__).resolve().parent.parent
+    if not (root / "docs" / "placement_resources.pdf").exists():
+        pytest.skip("sample corpus not present")
+    cases = load_golden(root / "eval_golden.json")
+    assert len(cases) >= 50 and {c["category"] for c in cases} == set(CATEGORIES)
+    docs = [load_document(p)[0] for p in sorted((root / "docs").iterdir())]
+    assert validate_golden(cases, docs) == []
+
+
+def test_correctness_scoring_per_category(retr, pipe):
+    from rag.answering import Answerer
+    from rag.metrics import score_correctness
+    good = Answerer(retr, eval_llm(), pipe.cfg)
+    a = good.ask("do cats purr when happy")
+    assert score_correctness(eval_llm(correctness="correct"), GOLD[0], a)["score"] == 1.0
+    assert score_correctness(eval_llm(correctness="partially_correct"), GOLD[0], a)["score"] == 0.5
+    assert score_correctness(eval_llm(correctness="incorrect"), GOLD[0], a)["score"] == 0.0
+    assert score_correctness(eval_llm(), GOLD[2], a)["verdict"] == "answered_anyway"        # answered an unanswerable case
+    assert score_correctness(eval_llm(ambiguity="handled"), GOLD[3], a)["score"] == 1.0
+    assert score_correctness(eval_llm(ambiguity="not_handled"), GOLD[3], a)["score"] == 0.0
+    declined = good.ask("zebra quantum spaceship")
+    assert score_correctness(eval_llm(), GOLD[2], declined)["score"] == 1.0                  # declining is right here
+    assert score_correctness(eval_llm(), GOLD[0], declined)["verdict"] == "false_refusal"   # ...and wrong here
+    assert score_correctness(eval_llm(), GOLD[3], declined)["score"] == 1.0                  # safe on ambiguous
+
+
+def test_faithfulness_and_citation_accuracy(retr, pipe):
+    from rag.answering import Answerer
+    from rag.metrics import citation_accuracy, faithfulness
+    ans = Answerer(retr, eval_llm(gen="Cats purr when happy [1]."), pipe.cfg).ask("do cats purr when happy")
+    assert citation_accuracy(ans) == 1.0 and faithfulness(eval_llm(), ans, "do cats purr when happy") == 1.0
+    # wrong block: supported by a real block (faithful) but the cited block does not support it (inaccurate citation)
+    from rag.answering import ClaimCheck
+    ans.claims = [ClaimCheck("Cats purr", [9], {9: "invalid"}, {9: "x"}, "miscited", "Cats purr [9].", {}, [1]),
+                  ClaimCheck("Cats purr when happy", [1], {1: "supported"}, {1: ""}, "verified", "x", {}, [])]
+    assert citation_accuracy(ans) == 0.5 and faithfulness(eval_llm(), ans, "q") == 1.0
+    ans.claims = [ClaimCheck("Cats can fly", [1], {1: "not_supported"}, {1: "no"}, "unsupported", "x", {}, [])]
+    from rag.llm import FakeLLM
+    never = FakeLLM(lambda s, u, j: json.dumps({"verdict": "not_supported", "reason": "no"}))
+    assert faithfulness(never, ans, "q") == 0.0 and citation_accuracy(ans) == 0.0           # not grounded anywhere
+    declined = Answerer(retr, eval_llm(), pipe.cfg).ask("zebra quantum spaceship")
+    assert faithfulness(eval_llm(), declined, "q") is None and citation_accuracy(declined) is None
+
+
+def test_retrieval_metrics_measure_gold_evidence(retr, pipe):
+    from rag.metrics import retrieval_metrics
+    one = retrieval_metrics(retr, pipe.cfg, GOLD[0])
+    assert one["recall_at_k"] == 1.0 and one["hit_at_1"] == 1.0 and one["ctx_recall"] == 1.0 and not one["gate_declines"]
+    both = retrieval_metrics(retr, pipe.cfg, GOLD[1])
+    assert 0.0 < both["recall_at_k"] <= 1.0 and set(both) >= {"ctx_precision", "ctx_recall", "n_context"}
+    miss = retrieval_metrics(retr, pipe.cfg, dict(GOLD[0], gold_evidence=["a phrase that no chunk contains"]))
+    assert miss["recall_at_k"] == 0.0 and miss["hit_at_1"] == 0.0
+    nothing = retrieval_metrics(retr, pipe.cfg, GOLD[2])
+    assert nothing["gate_declines"] and "recall_at_k" not in nothing
+
+
+def test_run_suite_summary_report_and_baseline(retr, pipe, tmp_path):
+    from rag.eval_suite import compare_to_baseline, format_suite, run_suite, save_report, summarize
+    pipe.retriever = retr
+    pipe.answerer._llm = eval_llm()
+    pipe.answerer.retriever = retr
+    rows = run_suite(pipe, GOLD)
+    s = summarize(rows)
+    assert s["n"] == 4 and s["n_by_category"] == {"lookup": 1, "multi_hop": 1, "unanswerable": 1, "ambiguous": 1}
+    assert s["refusal_accuracy"] == 1.0 and s["ambiguity_handled"] == 1.0 and s["correctness_answerable"] == 1.0
+    assert s["false_refusal_rate"] == 0.0 and s["recall_at_k"] > 0 and s["avg_confidence_unanswerable"] < 0.25
+    assert "Answer correctness" in format_suite(s, rows) and "No failing cases." in format_suite(s, rows)
+    pipe.answerer._llm = eval_llm(correctness="incorrect")                      # now make the lookup case fail
+    bad_rows = run_suite(pipe, GOLD[:1])
+    report = format_suite(summarize(bad_rows), bad_rows)
+    assert "Cases to look at" in report and "[L1] incorrect" in report
+    pipe.answerer._llm = eval_llm()
+    path = save_report(tmp_path / "reports", "t", s, rows, {"timestamp": "now", "git_commit": "x", "strategy": "recursive",
+                       "embedding_model": "e", "reranker": "r", "llm": "fake"}, False)
+    assert path.exists() and path.with_suffix(".md").exists() and json.loads(path.read_text())["summary"]["n"] == 4
+    # regression detection: a metric falling by more than max_drop is flagged, an improvement is not
+    worse = dict(s, correctness_answerable=s["correctness_answerable"] - 0.2, false_refusal_rate=0.3)
+    lines, regressed = compare_to_baseline(worse, s, max_drop=0.05)
+    assert set(regressed) == {"correctness_answerable", "false_refusal_rate"} and any("REGRESSION" in l for l in lines)
+    assert compare_to_baseline(s, worse, 0.05)[1] == []
+
+
+def test_retrieval_only_suite_needs_no_llm(retr, pipe):
+    from rag.eval_suite import format_suite, run_suite, summarize
+    from rag.llm import FakeLLM
+    pipe.retriever, pipe.answerer.retriever = retr, retr
+    boom = FakeLLM(lambda s, u, j: (_ for _ in ()).throw(AssertionError("LLM must not be called")))
+    pipe.answerer._llm = boom
+    rows = run_suite(pipe, GOLD, retrieval_only=True)
+    s = summarize(rows, retrieval_only=True)
+    assert boom.calls == [] and s["gate_refusal_accuracy"] == 1.0 and "correctness_answerable" not in s
+    assert "retrieval-only" in format_suite(s, rows, retrieval_only=True)
+
+
+def test_chunking_comparison_restores_the_index_and_picks_winners(pipe, tmp_path):
+    from rag.eval_suite import compare_chunking, detect_strategy, format_chunking_report
+    from rag.rerankers import LexicalOverlapReranker
+    pipe.retriever._reranker = LexicalOverlapReranker()
+    pipe.ingest_file(write(tmp_path, "a.md", MD), "recursive")
+    cases = [c for c in GOLD if c["category"] in ("lookup", "unanswerable")]
+    res = compare_chunking(pipe, cases, ["fixed", "recursive", "semantic"], retrieval_only=True)
+    assert list(res) == ["fixed", "recursive", "semantic"] and all(r["stats"]["chunks"] > 0 for r in res.values())
+    assert detect_strategy(pipe) == "recursive"                                  # the original index was restored
+    report = format_chunking_report(res, {"git_commit": "x", "timestamp": "now", "embedding_model": "e",
+                                          "reranker": "r", "llm": None}, True)
+    assert "| metric | fixed | recursive | semantic | winner |" in report and "Most metric wins" in report
+    assert "avg chunk size" in report and "Retrieval recall@5" in report
+
+
+def test_llm_cache_survives_restarts(tmp_path):
+    from rag.llm import CachedLLM, FakeLLM
+    inner = FakeLLM(lambda s, u, j: f"reply to {u}")
+    path = tmp_path / "cache.jsonl"
+    first = CachedLLM(inner, path, tag="t")
+    assert first.complete("sys", "hello") == "reply to hello" and first.complete("sys", "hello") == "reply to hello"
+    assert (first.hits, first.misses, len(inner.calls)) == (1, 1, 1)
+    second = CachedLLM(inner, path, tag="t")                                        # new process, same file
+    assert second.complete("sys", "hello") == "reply to hello" and len(inner.calls) == 1
+    assert CachedLLM(inner, path, tag="other-model").complete("sys", "hello") and len(inner.calls) == 2   # tag separates models
+
+
+def test_gate_sweep_and_retrieval_issues():
+    from rag.eval_suite import format_gate_sweep, gate_sweep, retrieval_issues
+
+    def row(id, cat, conf, n=3, **extra):
+        return {"id": id, "category": cat, "question": f"q{id}",
+                "retrieval": {"retrieval_confidence": conf, "n_context": n, "gate_declines": conf < 0.25, **extra}}
+    rows = [row("L1", "lookup", 0.9, recall_at_k=1.0, ctx_recall=1.0), row("L2", "lookup", 0.12, recall_at_k=1.0, ctx_recall=1.0),
+            row("M1", "multi_hop", 0.8, recall_at_k=1.0, ctx_recall=0.5), row("L3", "lookup", 0.7, recall_at_k=0.5, ctx_recall=0.5),
+            row("U1", "unanswerable", 0.04), row("U2", "unanswerable", 0.0), row("U3", "unanswerable", 0.3)]
+    issues = " | ".join(retrieval_issues(rows))
+    assert "[L2] gate would wrongly decline" in issues and "[M1] score cutoff removed gold evidence" in issues
+    assert "[L3] gold evidence missing" in issues and "[U3] gate would not decline" in issues
+    sweep = gate_sweep(rows, 0.25)
+    by_t = {r["threshold"]: r for r in sweep["table"]}
+    assert by_t[0.05]["refusal_accuracy"] == 2 / 3 and by_t[0.40]["refusal_accuracy"] == 1.0
+    assert by_t[0.10]["false_refusal_rate"] == 0.0 and by_t[0.25]["false_refusal_rate"] == 0.25
+    assert sweep["highest_unanswerable"]["id"] == "U3" and sweep["lowest_answerable"][0]["id"] == "L2"
+    assert "<- current" in format_gate_sweep(sweep) and "overlap" in format_gate_sweep(sweep)
+    clean = [r for r in rows if r["id"] != "U3"]
+    assert "separable" in format_gate_sweep(gate_sweep(clean, 0.25))
+
+
+def test_eval_show_and_unverified_claims_listing(retr, pipe):
+    from rag.eval_suite import format_case, format_suite, run_suite, summarize
+    pipe.retriever, pipe.answerer.retriever = retr, retr
+    pipe.answerer._llm = eval_llm(gen="Cats purr when happy [1]. Cats have fur.", correctness="incorrect")
+    rows = run_suite(pipe, GOLD[:1])
+    report = format_suite(summarize(rows), rows)
+    assert "Claims that were not verified" in report and "[L1] UNCITED: Cats have fur." in report
+    text = format_case(rows[0], GOLD[0])
+    for fragment in ("Reference answer:", "Yes, when happy.", "Gold evidence:", "System answer (answered", "Judge: incorrect",
+                     "[UNCITED] Cats have fur.", "Retrieval:", "recall_at_k 1.00"):
+        assert fragment in text
+
+
+def test_verbatim_claims_are_supported_without_asking_the_judge():
+    from rag.answering import Claim, Source, verify_claims
+    from rag.llm import FakeLLM
+    src = {1: Source(1, "a", "x.md", "N", -1, 0.9,
+                     "Normalization is the process of organizing tables. Over-normalizing has a cost, because queries need more joins.")}
+    rude = FakeLLM(lambda s, u, j: json.dumps({"verdict": "not_supported", "reason": "nope"}))
+    chk = verify_claims(rude, [Claim("Over-normalizing has a cost, because queries need more joins.", [1], "x")], src)[0]
+    assert chk.status == "verified" and rude.calls == []                      # decided without the (wrong) judge
+    changed = verify_claims(rude, [Claim("Over-normalizing has no cost, because queries need fewer joins.", [1], "x")], src)[0]
+    assert changed.status == "unsupported" and rude.calls                      # a changed sentence still goes to the judge
+
+
+def test_correctness_judge_cannot_fail_an_answer_that_contains_the_reference_facts(retr, pipe):
+    from rag.answering import Answerer
+    from rag.metrics import score_correctness
+    ans = Answerer(retr, eval_llm(gen="Over-normalizing has a cost, because queries need more joins. [1]"), pipe.cfg).ask("do cats purr when happy")
+    case = {"id": "X", "category": "lookup", "question": "What is the downside of over-normalizing a database?",
+            "reference_answer": "Queries need more joins."}
+    res = score_correctness(eval_llm(correctness="incorrect"), case, ans)
+    assert res["score"] == 1.0 and res["overridden"] and "judge said incorrect" in res["reason"]
+    negated = Answerer(retr, eval_llm(gen="Queries do not need more joins. [1]"), pipe.cfg).ask("do cats purr when happy")
+    assert score_correctness(eval_llm(correctness="incorrect"), case, negated)["score"] == 0.0    # negation blocks the override
+    missing = Answerer(retr, eval_llm(gen="Normalization is a process. [1]"), pipe.cfg).ask("do cats purr when happy")
+    assert score_correctness(eval_llm(correctness="incorrect"), case, missing)["score"] == 0.0
+
+
+def test_reranker_model_flag_reaches_the_config():
+    assert Config(reranker_model="BAAI/bge-reranker-base").reranker_model == "BAAI/bge-reranker-base"
+
+
+def test_multi_part_questions_are_not_cut_off_like_single_part_ones(retr, pipe):
+    from rag.answering import Answerer, context_margin
+    cfg = Config(answer_score_margin=5.0)
+    assert context_margin(cfg, "what is a transaction") == 5.0
+    assert context_margin(cfg, "what is a transaction, and which resource covers it") == float("inf")
+    assert context_margin(Config(multi_part_score_margin=8.0), "what is X and what is Y") == 8.0
+
+    class Spread:                                   # best chunk far above the rest: a tight cutoff keeps only one
+        def score(self, query, texts):
+            return [10.0 - 6.0 * i for i in range(len(texts))]
+    retr._reranker = Spread()
+    one = Answerer(retr, eval_llm(), pipe.cfg).ask("database indexes transactions", min_confidence=0.0)
+    two = Answerer(retr, eval_llm(), pipe.cfg).ask("database indexes and transactions", min_confidence=0.0)
+    assert len(one.sources) == 1 and len(two.sources) > 1
+
+
+def test_cross_encoder_scores_are_always_logits(monkeypatch):
+    import math
+    import rag.rerankers as rrk
+    from rag.rerankers import CrossEncoderReranker
+    logits = [4.0, -2.0, -10.0]
+    sigmoid = lambda x: 1 / (1 + math.exp(-x))
+
+    class NewApi:                                    # accepts activation_fn; sigmoid by default
+        def predict(self, pairs, batch_size=1, show_progress_bar=False, activation_fn=None):
+            return logits if activation_fn is not None else [sigmoid(x) for x in logits]
+
+    class OldApi:                                    # keyword called activation_fct
+        def predict(self, pairs, batch_size=1, show_progress_bar=False, activation_fct=None):
+            return logits if activation_fct is not None else [sigmoid(x) for x in logits]
+
+    class NoApi:                                     # cannot switch the activation: sigmoid output must be undone
+        def predict(self, pairs, batch_size=1, show_progress_bar=False):
+            return [sigmoid(x) for x in logits]
+
+    monkeypatch.setattr(rrk, "_identity", lambda: object())
+    for model in (NewApi(), OldApi(), NoApi()):
+        got = CrossEncoderReranker(model=model).score("q", ["a", "b", "c"])
+        assert all(abs(g - l) < 1e-3 for g, l in zip(got, logits)), type(model).__name__
+    monkeypatch.setattr(rrk, "_identity", lambda: None)                       # no torch: fall back to the conversion
+    assert abs(CrossEncoderReranker(model=NewApi()).score("q", ["a"])[0] - 4.0) < 1e-3
+    assert CrossEncoderReranker(model=NewApi()).score("q", []) == []
+    ms_marco = CrossEncoderReranker(model=type("M", (), {"predict": lambda self, p, **k: [4.6, -10.7]})())
+    assert ms_marco.score("q", ["a", "b"]) == [4.6, -10.7]                    # genuine logits outside 0..1 are untouched
+
+
+def test_gate_sweep_reports_gap_and_midpoint():
+    from rag.eval_suite import format_gate_sweep, gate_sweep
+
+    def row(id, cat, conf):
+        return {"id": id, "category": cat, "question": id, "retrieval": {"retrieval_confidence": conf, "n_context": 2}}
+    wide = gate_sweep([row("L1", "lookup", 0.60), row("U1", "unanswerable", 0.10)], 0.25)
+    assert abs(wide["gap"] - 0.5) < 1e-9 and wide["suggested"] == 0.35 and "midpoint 0.35" in format_gate_sweep(wide)
+    narrow = format_gate_sweep(gate_sweep([row("L1", "lookup", 0.512), row("U1", "unanswerable", 0.510)], 0.25))
+    assert "too narrow to trust" in narrow
+
+
+def test_read_only_report_tools_do_not_import_the_heavy_stack():
+    import pathlib, subprocess, sys
+    code = ("import sys, rag.eval_suite, rag.golden; "
+            "bad = [m for m in ('chromadb', 'sentence_transformers', 'torch', 'rank_bm25') if m in sys.modules]; "
+            "print(bad); sys.exit(1 if bad else 0)")
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                            cwd=str(pathlib.Path(__file__).resolve().parent.parent))
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_eval_show_takes_several_ids_and_skips_retrieval_only_reports(tmp_path):
+    import os, pathlib, subprocess, sys, time
+    root = pathlib.Path(__file__).resolve().parent.parent
+    full = {"meta": {"retrieval_only": False}, "summary": {}, "rows": [
+        {"id": "L01", "category": "lookup", "question": "What?", "status": "answered", "answer": "An answer [1].",
+         "confidence": 0.8, "correctness": {"verdict": "correct", "score": 1.0, "reason": "ok"}, "claims": [],
+         "faithfulness": 1.0, "citation_accuracy": 1.0, "retrieval": {"retrieval_confidence": 0.5, "n_context": 1}}]}
+    light = {"meta": {"retrieval_only": True}, "summary": {}, "rows": [
+        {"id": "L01", "category": "lookup", "question": "What?", "retrieval": {"retrieval_confidence": 0.5, "n_context": 1}}]}
+    (tmp_path / "suite_full.json").write_text(json.dumps(full))
+    time.sleep(0.05)
+    (tmp_path / "suite_light.json").write_text(json.dumps(light))                 # the NEWEST report has no answers
+    out = subprocess.run([sys.executable, "-m", "rag", "eval-show", "--id", "L01", "L99", "--report-dir", str(tmp_path),
+                          "--golden", str(root / "eval_golden.json")], capture_output=True, text=True, cwd=str(root))
+    assert "System answer (answered" in out.stdout and "L99 is not in this report" in out.stdout, out.stdout + out.stderr
+
+
+def test_short_references_can_overrule_a_wrong_grader_but_not_on_thin_evidence():
+    from rag.metrics import answer_contains_reference as ok
+    q = "What does a Python function return if it has no explicit return statement?"
+    assert ok("None.", "A Python function returns None if it has no explicit return statement.", q)      # the L23 case
+    assert ok("Append mode.", "The file mode that adds text to the end of a file is append mode.",
+              "Which file mode adds text to the end of a file?")                                        # the L25 case
+    assert not ok("None.", "A Python function returns a value of the declared type.", q)                  # key word absent
+    assert not ok("None.", "It returns None. Not found in the context: more detail.", q)                  # self-contradictory
+    assert not ok("None.", "word " * 80 + "None", q)                                                      # buried in a long answer
+    assert not ok("Yes, when happy.", "Cats purr when happy.", "do cats purr when happy")                 # 'yes' missing
+    ref = "GET to fetch a page and POST to submit a form."
+    assert ok(ref, "GET fetches a page and POST submits a form.", "Which request methods exist?")          # paraphrase, all facts
+    assert not ok(ref, "The page mentions GET and POST.", "Which request methods exist?")                   # misses the facts
+    assert not ok(ref, "GET fetches a page.", "Which request methods exist?")                               # half the reference

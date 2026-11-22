@@ -1,0 +1,48 @@
+{
+ "meta": {
+  "timestamp": "2026-10-27T00:50:28",
+  "git_commit": "5624222",
+  "strategy": "recursive",
+  "retrieval_only": false,
+  "embedding_model": "BAAI/bge-small-en-v1.5",
+  "reranker": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+  "llm": "ollama:llama3.2:3b",
+  "weights": [
+   0.7,
+   0.3
+  ],
+  "score_margin": 5.0,
+  "min_retrieval_confidence": 0.25
+ },
+ "summary": {
+  "n": 58,
+  "n_by_category": {
+   "lookup": 34,
+   "multi_hop": 8,
+   "unanswerable": 10,
+   "ambiguous": 6
+  },
+  "recall_at_k": 1.0,
+  "hit_at_1": 0.9761904761904762,
+  "ctx_recall": 1.0,
+  "ctx_precision": 0.7738095238095238,
+  "gate_refusal_accuracy": 1.0,
+  "gate_false_refusal_rate": 0.07142857142857142,
+  "correctness_answerable": 0.7738095238095238,
+  "correctness_by_category": {
+   "lookup": 0.75,
+   "multi_hop": 0.875,
+   "unanswerable": 1.0,
+   "ambiguous": 0.6666666666666666
+  },
+  "refusal_accuracy": 1.0,
+  "false_refusal_rate": 0.07142857142857142,
+  "ambiguity_handled": 0.6666666666666666,
+  "faithfulness": 0.9308943089430893,
+  "citation_accuracy": 0.8699186991869918,
+  "judge_overrides": 2,
+  "avg_confidence_answerable": 0.8158207829446499,
+  "avg_confidence_unanswerable": 0.00610740411414622,
+  "avg_seconds": 8.017241379310345
+ }
+}
