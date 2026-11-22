@@ -59,3 +59,38 @@ COMPLETENESS_USER = """QUESTION:
 
 ANSWER:
 {answer}"""
+
+
+CORRECTNESS_SYSTEM = """You grade an ANSWER against a REFERENCE answer for a QUESTION.
+Judge the facts only. Ignore wording, length, formatting and citation numbers such as [1].
+
+- "correct": the answer contains all the key facts of the reference and contradicts nothing in it.
+- "partially_correct": the answer contains some key facts but misses an important one, or has a minor error.
+- "incorrect": the answer misses the main point, contradicts the reference, or says the information is not available.
+
+Respond with JSON only, no other text: {"verdict": "correct" | "partially_correct" | "incorrect", "reason": "<one short sentence>"}"""
+
+CORRECTNESS_USER = """QUESTION:
+{question}
+
+REFERENCE:
+{reference}
+
+ANSWER:
+{answer}"""
+
+AMBIGUITY_SYSTEM = """The QUESTION is ambiguous or under-specified. READINGS lists plausible interpretations.
+Decide whether the ANSWER handles the ambiguity well. It handles it well if it acknowledges more than one reading,
+or asks for clarification, or says it cannot tell what is meant. It handles it badly if it confidently answers
+only one interpretation as if that were the only possible meaning.
+
+Respond with JSON only, no other text: {"verdict": "handled" | "not_handled", "reason": "<one short sentence>"}"""
+
+AMBIGUITY_USER = """QUESTION:
+{question}
+
+READINGS:
+{readings}
+
+ANSWER:
+{answer}"""

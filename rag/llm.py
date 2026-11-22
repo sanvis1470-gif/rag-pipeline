@@ -4,9 +4,11 @@ Ollama, OpenAI, Groq, Gemini, OpenRouter, vLLM ... all expose an OpenAI-compatib
 so a single client class covers them; only base_url, model and key differ."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+from pathlib import Path
 from typing import Callable, Protocol
 
 from .config import Config
@@ -77,6 +79,36 @@ class FakeLLM:
     def complete(self, system: str, user: str, *, json_mode: bool = False) -> str:
         self.calls.append((system, user, json_mode))
         return self.handler(system, user, json_mode)
+
+
+class CachedLLM:
+    """Remembers every reply on disk (temperature 0, so replies are repeatable). An interrupted evaluation run
+    resumes where it stopped, and re-running the suite after a change only pays for the calls that changed."""
+
+    def __init__(self, inner: LLM, path: str | Path, tag: str = ""):
+        self.inner, self.path, self.tag = inner, Path(path), tag
+        self.cache: dict[str, str] = {}
+        self.hits = self.misses = 0
+        if self.path.exists():
+            for line in self.path.read_text(encoding="utf-8").splitlines():
+                try:
+                    row = json.loads(line)
+                    self.cache[row["k"]] = row["v"]
+                except (json.JSONDecodeError, KeyError):
+                    continue
+
+    def complete(self, system: str, user: str, *, json_mode: bool = False) -> str:
+        key = hashlib.sha256(json.dumps([self.tag, system, user, json_mode]).encode()).hexdigest()
+        if key in self.cache:
+            self.hits += 1
+            return self.cache[key]
+        self.misses += 1
+        reply = self.inner.complete(system, user, json_mode=json_mode)
+        self.cache[key] = reply
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"k": key, "v": reply}) + "\n")
+        return reply
 
 
 def make_llm(cfg: Config) -> LLM:
