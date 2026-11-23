@@ -6,3 +6,10 @@ __pycache__/
 out.txt
 semantic.txt
 *.exe
+reports/*
+!reports/baseline.json
+!reports/chunking_comparison_*.md
+reports/*
+!reports/baseline.json
+!reports/baseline.json
+!reports/chunking_comparison_*.md
