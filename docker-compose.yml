@@ -1,0 +1,48 @@
+# docker compose up --build      -> API :8000, dashboard :8501, sample docs seeded automatically
+# Chroma runs embedded inside the API container (persistent volume "rag-data"); BM25 lives next to it.
+# LLM: by default talks to Ollama on your host. For OpenAI set in a .env file:
+#   RAG_LLM_PROVIDER=openai  RAG_LLM_BASE_URL=https://api.openai.com/v1  OPENAI_API_KEY=sk-...  RAG_LLM_MODEL=gpt-4o-mini
+services:
+  api:
+    build: .
+    image: rag-app:latest
+    environment:
+      RAG_DATA_DIR: /data
+      RAG_LLM_PROVIDER: ${RAG_LLM_PROVIDER:-ollama}
+      RAG_LLM_MODEL: ${RAG_LLM_MODEL:-}
+      RAG_LLM_BASE_URL: ${RAG_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+    volumes:
+      - rag-data:/data
+      - hf-cache:/models
+    ports: ["8000:8000"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 120s
+
+  seed:
+    image: rag-app:latest
+    command: ["python", "scripts/seed.py"]
+    environment:
+      RAG_API_URL: http://api:8000
+    depends_on:
+      api: {condition: service_healthy}
+    restart: "no"
+
+  dashboard:
+    image: rag-app:latest
+    command: ["streamlit", "run", "dashboard/app.py", "--server.port", "8501", "--server.address", "0.0.0.0", "--server.headless", "true"]
+    environment:
+      RAG_API_URL: http://api:8000
+    ports: ["8501:8501"]
+    depends_on:
+      api: {condition: service_healthy}
+
+volumes:
+  rag-data:
+  hf-cache:
